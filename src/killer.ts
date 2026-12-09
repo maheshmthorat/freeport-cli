@@ -1,3 +1,4 @@
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { containerFor, listContainers, stopContainer } from './docker.js';
 import { run } from './exec.js';
@@ -6,14 +7,18 @@ import type { KillOptions, KillResult, PortEntry } from './types.js';
 
 const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 
-/** True while the process exists and is not a zombie. */
+/**
+ * True while the process exists and is not a zombie. A process that has exited stays a zombie
+ * until its parent collects it, and `kill(pid, 0)` still succeeds for it, so its state is read:
+ * from /proc on Linux, from `ps` on macOS and BSD.
+ */
 export function processAlive(pid: number): boolean {
   try {
     process.kill(pid, 0);
   } catch (error) {
     return (error as NodeJS.ErrnoException).code === 'EPERM';
   }
-  if (process.platform === 'linux') {
+  if (process.platform === 'linux' || process.platform === 'android') {
     try {
       const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
       const state = stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3);
@@ -21,6 +26,10 @@ export function processAlive(pid: number): boolean {
     } catch {
       return false;
     }
+  } else if (process.platform !== 'win32') {
+    const r = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
+    const state = r.stdout?.trim() ?? '';
+    if (!r.error && (state === '' || state.startsWith('Z'))) return false;
   }
   return true;
 }

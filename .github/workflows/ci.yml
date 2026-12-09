@@ -30,5 +30,8 @@ jobs:
           node-version: ${{ matrix.node }}
           cache: npm
       - run: npm ci
-      # Builds, type-checks and runs every test, including real servers being stopped.
-      - run: npm test
+      - run: npm run build
+      - run: npm run typecheck
+      # Every test, including real servers being stopped. Failures also show as annotations on
+      # the run page, readable without opening the log.
+      - run: node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./scripts/github-annotations.mjs --test-reporter-destination=stdout "test/*.test.ts"
